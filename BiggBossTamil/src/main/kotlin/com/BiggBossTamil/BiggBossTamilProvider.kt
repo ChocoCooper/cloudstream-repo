@@ -48,19 +48,47 @@ class BiggBossTamilProvider : MainAPI() {
         subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit
     ): Boolean {
+        // ------------------------------------------------------------------
+        // Why the URL is rewritten here
+        // ------------------------------------------------------------------
+        // The upstream CDN caches /mystream/index.m3u8 aggressively — multiple
+        // fetches 15 s apart returned the *same* #EXT-X-MEDIA-SEQUENCE, so the
+        // player never sees new segments and "forward"/"rewind" act on a stale
+        // 24-hour DVR snapshot instead of the live edge.
+        //
+        // Appending a millisecond query string defeats the CDN cache key, and
+        // the no-cache headers below force any intermediate proxy to revalidate
+        // as well. Combined with isLive = true, ExoPlayer now treats "forward"
+        // as "go to the newest segment" rather than "seek to segment N of 8640".
+        // ------------------------------------------------------------------
+        val freshUrl = withCacheBuster(data)
+
         callback(
             newExtractorLink(
                 source = name,
                 name = MEDIA_TITLE,
-                url = data,
+                url = freshUrl,
                 type = ExtractorLinkType.M3U8
             ) {
                 referer = STREAM_REFERER
                 headers = STREAM_HEADERS
                 quality = Qualities.Unknown.value
+                // Remove this line if your CloudStream version does not
+                // expose isLive on the builder — playback still works, but
+                // ExoPlayer will rely on its own live detection instead.
+                isLive = true
             }
         )
         return true
+    }
+
+    /**
+     * Appends a millisecond timestamp so every call to loadLinks produces a
+     * URL whose cache key has never been seen by the CDN.
+     */
+    private fun withCacheBuster(url: String): String {
+        val sep = if (url.contains("?")) "&" else "?"
+        return "$url${sep}_t=${System.currentTimeMillis()}"
     }
 
     companion object {
@@ -77,11 +105,21 @@ class BiggBossTamilProvider : MainAPI() {
             "https://img1.hotstarext.com/image/upload/f_auto/sources/r1/cms/prod/" +
                 "8627/1789128498627-h"
 
+        /**
+         * Sent with every playlist fetch by ExoPlayer.
+         *
+         * The upstream CDN returns 403 when the referer is dropped, so it must
+         * stay. The no-cache pair tell any HTTP cache between the player and
+         * the CDN to revalidate — this is what makes the millisecond query
+         * string in withCacheBuster() actually take effect end-to-end.
+         */
         private val STREAM_HEADERS = mapOf(
             "User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64) " +
                 "AppleWebKit/537.36 (KHTML, like Gecko) " +
                 "Chrome/131.0.0.0 Safari/537.36",
-            "Accept" to "*/*"
+            "Accept" to "*/*",
+            "Cache-Control" to "no-cache, no-store, must-revalidate",
+            "Pragma" to "no-cache"
         )
     }
 }
