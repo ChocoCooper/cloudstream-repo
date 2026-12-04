@@ -36,7 +36,7 @@ import org.jsoup.nodes.Document
 class NartoDramaProvider : MainAPI() {
     override var name = "NartoDrama"
     override var mainUrl = "https://narto-drama.com"
-    override val supportedTypes = setOf(TvType.TvSeries, TvType.Movie, TvType.AsianDrama)
+    override val supportedTypes = setOf(TvType.TvSeries, TvType.Movie)
     override var lang = "en"
     override val hasMainPage = true
 
@@ -275,12 +275,12 @@ class NartoDramaProvider : MainAPI() {
         callback(
             newExtractorLink(
                 source = name,
-                name = "$name $label".trim(),
+                name = name, // source name only: no label, quality or resolution
                 url = u,
                 type = if (isHls) ExtractorLinkType.M3U8 else ExtractorLinkType.VIDEO
             ) {
                 this.referer = mainUrl
-                this.quality = getQualityFromName(label)
+                this.quality = Qualities.Unknown.value
             }
         )
         return true
